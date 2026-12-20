@@ -12,7 +12,7 @@ use midi::{
 };
 use storage::{
     delete_saved_chart, export_hit_logs_to_desktop, load_practice_sessions, load_saved_charts,
-    read_audio_bytes, save_chart, save_practice_session,
+    read_audio_bytes, save_chart, save_practice_session, save_runtime_config,
 };
 use tauri::Manager;
 
@@ -49,6 +49,7 @@ pub fn run() {
             delete_saved_chart,
             load_practice_sessions,
             save_practice_session,
+            save_runtime_config,
             export_hit_logs_to_desktop,
             read_audio_bytes,
             get_ai_env_status,

@@ -40,6 +40,12 @@ export async function savePracticeSessionToDisk(session: PracticeRecord): Promis
   await invoke('save_practice_session', { session });
 }
 
+export async function saveRuntimeConfig(config: Record<string, unknown>): Promise<void> {
+  if (!isTauriEnv()) return;
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('save_runtime_config', { config });
+}
+
 export async function exportHitLogsFile(records: PracticeRecord[]): Promise<string> {
   const payload = {
     exportedAt: new Date().toISOString(),

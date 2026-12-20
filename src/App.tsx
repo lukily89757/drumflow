@@ -42,6 +42,7 @@ import {
   loadSavedCharts,
   saveChartToDisk,
   savePracticeSessionToDisk,
+  saveRuntimeConfig,
   subscribeAiEvents,
 } from './api/studioBridge';
 import { audioEngine } from './audio/audioEngine';
@@ -255,6 +256,22 @@ export function App() {
     void refreshMidi();
   }, [refreshMidi]);
 
+  // Persist live hardware & judgment settings snapshot for MCP diagnostics
+  useEffect(() => {
+    void saveRuntimeConfig({
+      updatedAt: new Date().toISOString(),
+      midiStatus,
+      midiOffsetMs,
+      strictness,
+      strictnessWindows: STRICTNESS_WINDOWS[strictness],
+      midiNoteMap,
+      activeChartId: activeChart.id,
+      activeChartTitle: activeChart.title,
+      speedPct,
+      mode,
+    });
+  }, [midiStatus, midiOffsetMs, strictness, midiNoteMap, activeChart.id, activeChart.title, speedPct, mode]);
+
   // Subscribe to AI transcription events
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -340,7 +357,12 @@ export function App() {
 
   // Core drum hit handler (from DTX430K hardware MIDI or virtual keyboard/buttons)
   const handleVoiceHit = useCallback(
-    (voice: CanonicalDrumVoice, velocity: number, fromHardware: boolean) => {
+    (
+      voice: CanonicalDrumVoice,
+      velocity: number,
+      fromHardware: boolean,
+      rawMidiNote?: number | null
+    ) => {
       flashPad(voice);
 
       // Scheme 1 (AUX IN): only synthesize sound for virtual pads/keyboard so DTX430K stays zero-latency
@@ -363,8 +385,10 @@ export function App() {
           timestampMs: Date.now(),
           measure: curMeasure,
           beatInMeasure: curBeatInMeasure,
+          absBeat: Number(curBeat.toFixed(4)),
           targetVoice,
           playedVoice: voice,
+          rawMidiNote: rawMidiNote ?? null,
           velocity,
           deltaMs,
           status,
@@ -506,7 +530,24 @@ export function App() {
       });
       const mappedVoice = midiNoteMap[evt.note];
       if (mappedVoice) {
-        handleVoiceHit(mappedVoice, evt.velocity, true);
+        handleVoiceHit(mappedVoice, evt.velocity, true, evt.note);
+      } else if (!calibrationOpen && !aiStudioOpen) {
+        // Record unmapped raw MIDI note so MCP diagnose_missed_notes can immediately spot unmapped pads
+        const curBeat = playheadRef.current;
+        hitLogsRef.current.push({
+          timestampMs: Date.now(),
+          measure: Math.floor(curBeat / activeChart.numerator) + 1,
+          beatInMeasure: Number((curBeat % activeChart.numerator).toFixed(3)),
+          absBeat: Number(curBeat.toFixed(4)),
+          targetVoice: null,
+          playedVoice: 'unmapped',
+          rawMidiNote: evt.note,
+          velocity: evt.velocity,
+          deltaMs: 0,
+          status: 'miss',
+          speedPct,
+          fromHardware: true,
+        });
       }
     }).then((fn) => {
       unlisten = fn;
@@ -514,7 +555,7 @@ export function App() {
     return () => {
       if (unlisten) unlisten();
     };
-  }, [midiNoteMap, handleVoiceHit]);
+  }, [midiNoteMap, handleVoiceHit, calibrationOpen, aiStudioOpen, activeChart.numerator, speedPct]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -572,17 +613,31 @@ export function App() {
       );
       sessionStartMsRef.current = Date.now();
 
+      const missedNotes = relevant
+        .filter((n) => curJudgments[n.id]?.status === 'miss')
+        .map((n) => ({
+          id: n.id,
+          measure: n.measure,
+          beatInMeasure: n.beatInMeasure,
+          absBeat: n.absBeat,
+          voice: n.voice,
+        }));
+
       const sessionRecord: PracticeRecord = {
         id: `sess-${Date.now()}`,
         chartId: activeChart.id,
         chartTitle: activeChart.title,
         timestamp: Date.now(),
+        bpm: activeChart.bpm,
+        strictness,
+        midiOffsetMs,
         accuracy: acc,
         avgDeltaMs: avgDelta,
         speedPct,
         durationSec,
         measureAccuracies: mAcc,
         hitCount: hitLogsRef.current.length,
+        missedNotes,
         hitLogs: [...hitLogsRef.current],
       };
       hitLogsRef.current = [];
@@ -597,7 +652,7 @@ export function App() {
         showToast(`达标 ${acc}%！渐进提速至 ${nextSpeed}%`);
       }
     },
-    [activeChart, autoSpeedUp, loopEndBeat, loopStartBeat, showToast, speedPct]
+    [activeChart, autoSpeedUp, loopEndBeat, loopStartBeat, midiOffsetMs, showToast, speedPct, strictness]
   );
 
   // Main requestAnimationFrame playback loop
@@ -791,6 +846,10 @@ export function App() {
       lastMetroBeatRef.current = -1;
       setIsPlaying(true);
     } else {
+      // Save partial practice diagnostic snapshot when pausing after at least 4 hits
+      if (hitLogsRef.current.length >= 4) {
+        finalizePass(judgmentsRef.current);
+      }
       setIsPlaying(false);
       stemPlayer.stop();
       countInBeatRef.current = 0;

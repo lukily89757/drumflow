@@ -59,13 +59,23 @@ export interface HitLogEntry {
   timestampMs: number;
   measure: number;
   beatInMeasure: number;
+  absBeat: number;
   targetVoice: CanonicalDrumVoice | null;
-  playedVoice: CanonicalDrumVoice;
+  playedVoice: CanonicalDrumVoice | 'unmapped';
+  rawMidiNote?: number | null;
   velocity: number;
   deltaMs: number;
   status: JudgeStatus;
   speedPct: number;
   fromHardware: boolean;
+}
+
+export interface MissedNoteEntry {
+  id: string;
+  measure: number;
+  beatInMeasure: number;
+  absBeat: number;
+  voice: CanonicalDrumVoice;
 }
 
 export interface MidiPortInfo {
@@ -95,12 +105,16 @@ export interface PracticeRecord {
   chartId: string;
   chartTitle: string;
   timestamp: number;
+  bpm?: number;
+  strictness?: StrictnessLevel;
+  midiOffsetMs?: number;
   accuracy: number;
   avgDeltaMs: number;
   speedPct: number;
   durationSec: number;
   measureAccuracies: Record<number, number>;
   hitCount?: number;
+  missedNotes?: MissedNoteEntry[];
   hitLogs?: HitLogEntry[];
 }
 

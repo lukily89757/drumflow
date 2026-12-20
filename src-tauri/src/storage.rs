@@ -149,6 +149,16 @@ pub fn export_hit_logs_to_desktop(app: AppHandle, payload: Value) -> Result<Stri
 }
 
 #[tauri::command]
+pub fn save_runtime_config(app: AppHandle, config: Value) -> Result<String, String> {
+    let dir = drumflow_data_dir(&app)?;
+    let path = dir.join("config.json");
+    let serialized =
+        serde_json::to_string_pretty(&config).map_err(|e| format!("序列化配置失败: {e}"))?;
+    fs::write(&path, serialized).map_err(|e| format!("写入配置失败: {e}"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 pub fn read_audio_bytes(path: String) -> Result<Response, String> {
     let p = Path::new(&path);
     if !p.exists() {
